@@ -66,3 +66,20 @@ async def test_refresh_raises_on_invalid_grant():
             )
             with pytest.raises(SilpoAuthError):
                 await auth.async_refresh("expired")
+
+
+@pytest.mark.asyncio
+async def test_request_otp_unregistered_phone_raises():
+    """Номер без акаунта: Сільпо відповідає RegisterWithOTP -> SilpoNotRegistered
+    (інакше код з SMS потім відхиляється як InvalidOTP і користувач не розуміє чому)."""
+    from custom_components.silpo.api import SilpoNotRegistered
+
+    async with aiohttp.ClientSession() as session:
+        auth = SilpoAuth(session)
+        with aioresponses() as m:
+            m.post(
+                "https://auth.silpo.ua/api/v2/Login/ByPhone",
+                payload={"nextStep": "RegisterWithOTP", "error": None},
+            )
+            with pytest.raises(SilpoNotRegistered):
+                await auth.async_request_otp("+380500000000")

@@ -148,3 +148,23 @@ async def test_options_flow_toggle_reauth_notify(hass):
     )
     assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert entry.options["reauth_notify"] is False
+
+
+async def test_unregistered_phone_shows_error(hass):
+    """Номер без акаунта Сільпо -> помилка not_registered на кроці телефону."""
+    from custom_components.silpo.api import SilpoNotRegistered
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with patch(
+        "custom_components.silpo.config_flow.SilpoAuth.async_request_otp",
+        new=AsyncMock(side_effect=SilpoNotRegistered("RegisterWithOTP")),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"phone": "+380500000000"}
+        )
+
+    assert result["type"] == data_entry_flow.FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {"base": "not_registered"}

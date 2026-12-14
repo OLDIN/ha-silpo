@@ -98,3 +98,67 @@ def test_select_tracked_keeps_finished_order_by_id(order_received):
 def test_select_tracked_none_when_no_active_and_unknown_prev(order_received):
     """Активного нема і prev невідомий -> None (нічого не відстежуємо)."""
     assert select_tracked([order_received], prev_id="some-other-id") is None
+
+
+from custom_components.silpo.orders import orders_ahead
+
+
+def test_orders_ahead_from_widget(order_widget):
+    """totalPositions=2, currentPosition=1 -> ще 1 замовлення попереду
+    (звірено з карткою застосунку 2026-12-14)."""
+    assert orders_ahead(order_widget) == 1
+
+
+def test_orders_ahead_longer_route():
+    """Кур'єр везе 1-ше з 4 -> попереду 3."""
+    assert orders_ahead({"totalPositions": 4, "currentPosition": 1}) == 3
+
+
+def test_orders_ahead_courier_heading_to_us():
+    """current == total -> кур'єр їде до нас, попереду 0."""
+    assert orders_ahead({"totalPositions": 2, "currentPosition": 2}) == 0
+
+
+def test_orders_ahead_never_negative():
+    """current > total (дивні дані) -> 0, а не від'ємне."""
+    assert orders_ahead({"totalPositions": 1, "currentPosition": 3}) == 0
+
+
+def test_orders_ahead_none_without_widget():
+    """Немає віджета або полів -> None (сенсор unknown)."""
+    assert orders_ahead(None) is None
+    assert orders_ahead({}) is None
+    assert orders_ahead({"totalPositions": 2}) is None
+    assert orders_ahead({"totalPositions": "2", "currentPosition": 1}) is None
+
+
+from custom_components.silpo.orders import decode_polyline, heading_to_you
+
+# класичний приклад Google Encoded Polyline
+_GOOGLE_EXAMPLE = "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+
+
+def test_decode_polyline_precision5():
+    pts = decode_polyline(_GOOGLE_EXAMPLE, precision=5)
+    assert pts == [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]
+
+
+def test_decode_polyline_default_precision6():
+    """Сільпо (cityryder) віддає polyline з точністю 6."""
+    pts = decode_polyline(_GOOGLE_EXAMPLE)
+    assert pts == [[3.85, -12.02], [4.07, -12.095], [4.3252, -12.6453]]
+
+
+def test_decode_polyline_bad_input():
+    assert decode_polyline(None) is None
+    assert decode_polyline("") is None
+    assert decode_polyline("_p~iF~ps|U_") is None  # обірваний рядок
+
+
+def test_heading_to_you_only_on_drop_to_zero():
+    assert heading_to_you(1, 0) is True
+    assert heading_to_you(3, 0) is True
+    assert heading_to_you(2, 1) is False
+    assert heading_to_you(0, 0) is False
+    assert heading_to_you(None, 0) is False
+    assert heading_to_you(1, None) is False

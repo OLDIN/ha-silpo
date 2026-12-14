@@ -15,7 +15,7 @@ ENTRY_DATA = {
 }
 
 
-async def _setup(hass, orders, location=None):
+async def _setup(hass, orders, location=None, widget=None):
     entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, title="Silpo")
     entry.add_to_hass(hass)
     with patch(
@@ -24,6 +24,9 @@ async def _setup(hass, orders, location=None):
     ), patch(
         "custom_components.silpo.SilpoClient.async_get_courier_location",
         new=AsyncMock(return_value=location),
+    ), patch(
+        "custom_components.silpo.SilpoClient.async_get_order_widget",
+        new=AsyncMock(return_value=widget),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -72,6 +75,9 @@ async def test_eta_sensor_shows_minutes(hass, order_delivery, courier_location):
         "custom_components.silpo.SilpoClient.async_get_courier_location",
         new=AsyncMock(return_value=courier_location),
     ), patch(
+        "custom_components.silpo.SilpoClient.async_get_order_widget",
+        new=AsyncMock(return_value=None),
+    ), patch(
         "custom_components.silpo.coordinator.async_get_route",
         new=AsyncMock(return_value={"distance_km": 3.4, "distance_m": 3400, "duration_min": 13}),
     ):
@@ -83,3 +89,58 @@ async def test_eta_sensor_shows_minutes(hass, order_delivery, courier_location):
     assert eta.state == "13"
     dist = hass.states.get("sensor.silpo_courier_distance")
     assert dist.state == "3400"  # по дорогах, не по прямій
+
+
+async def test_orders_ahead_sensor(hass, order_delivery, courier_location, order_widget):
+    """sensor.silpo_orders_ahead = скільки замовлень кур'єр ще везе до нашого."""
+    await _setup(hass, [order_delivery], courier_location, widget=order_widget)
+
+    state = hass.states.get("sensor.silpo_orders_ahead")
+    assert state is not None
+    assert state.state == "1"
+    assert state.attributes["total_positions"] == 2
+    assert state.attributes["current_position"] == 1
+    # без персональних даних кур'єра
+    assert "phone" not in str(state.attributes)
+
+
+async def test_orders_ahead_sensor_unknown_without_widget(
+    hass, order_delivery, courier_location
+):
+    """Віджета немає -> стан unknown."""
+    await _setup(hass, [order_delivery], courier_location, widget=None)
+
+    state = hass.states.get("sensor.silpo_orders_ahead")
+    assert state is not None
+    assert state.state == "unknown"
+
+
+async def test_precise_eta_sensor(hass, order_delivery, courier_location, order_widget):
+    """sensor.silpo_precise_eta = preciseEta Сільпо (timestamp) + хвилини в атрибутах."""
+    await _setup(hass, [order_delivery], courier_location, widget=order_widget)
+
+    state = hass.states.get("sensor.silpo_precise_eta")
+    assert state is not None
+    assert state.state == "2026-01-01T10:40:00+00:00"
+    assert state.attributes["device_class"] == "timestamp"
+    assert state.attributes["min_minutes_remaining"] == 0
+    assert state.attributes["max_minutes_remaining"] == 30
+
+
+async def test_precise_eta_sensor_unknown_without_widget(hass, order_delivery, courier_location):
+    await _setup(hass, [order_delivery], courier_location, widget=None)
+
+    assert hass.states.get("sensor.silpo_precise_eta").state == "unknown"
+
+
+async def test_precise_eta_without_timezone_is_unknown(
+    hass, order_delivery, courier_location, order_widget
+):
+    """preciseEta без часового поясу -> unknown, а не ValueError, що зупиняє
+    оновлення решти сутностей."""
+    widget = {**order_widget, "deliveryTime": {
+        **order_widget["deliveryTime"], "preciseEta": "2026-01-01T12:40:00"}}
+    await _setup(hass, [order_delivery], courier_location, widget=widget)
+
+    assert hass.states.get("sensor.silpo_precise_eta").state == "unknown"
+    assert hass.states.get("sensor.silpo_orders_ahead").state == "1"
