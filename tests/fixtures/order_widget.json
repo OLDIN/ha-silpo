@@ -1,0 +1,65 @@
+{
+  "deliveryAddress": {
+    "city": "Київ",
+    "street": "вул. Тестова",
+    "building": "1",
+    "entrance": "1",
+    "housing": null,
+    "apartment": "1",
+    "floor": "1",
+    "comment": null,
+    "latitude": 50.45,
+    "longitude": 30.52,
+    "fullAddress": null,
+    "type": "apartment"
+  },
+  "points": [
+    {
+      "pointId": "00000000-0000-0000-0000-00000000p001",
+      "shape": "",
+      "distanceToNextPoint": 1200,
+      "timeToNextPoint": 300,
+      "timeOnPoint": 120,
+      "startedAt": "2026-01-01T10:00:00Z",
+      "finishedAt": "2026-01-01T10:05:00Z"
+    },
+    {
+      "pointId": "00000000-0000-0000-0000-00000000p002",
+      "shape": "",
+      "distanceToNextPoint": 800,
+      "timeToNextPoint": 240,
+      "timeOnPoint": 120,
+      "startedAt": "2026-01-01T10:10:00Z",
+      "finishedAt": "2026-01-01T10:15:00Z"
+    }
+  ],
+  "deliveryTime": {
+    "from": "2026-01-01T10:00:00Z",
+    "to": "2026-01-01T11:00:00Z",
+    "minSecondsRemaining": 0,
+    "maxSecondsRemaining": 1800,
+    "preciseEta": "2026-01-01T10:40:00Z"
+  },
+  "orderId": "00000000-0000-0000-0000-0000000w0001",
+  "isDeliveryProviderIntegration": false,
+  "externalOrderId": "00000000-0000-0000-0000-000000000001",
+  "businessId": "00000000-0000-0000-0000-0000000b0001",
+  "totalPositions": 2,
+  "currentPosition": 1,
+  "triggerShowPosition": 4,
+  "transportType": "car",
+  "courierId": "00000000-0000-0000-0000-0000000c0001",
+  "shapeToOrderDelivery": null,
+  "orderStatus": "in_progress",
+  "courier": {
+    "userId": "00000000-0000-0000-0000-0000000u0001",
+    "profileId": "00000000-0000-0000-0000-0000000r0001",
+    "firstName": "Тест",
+    "lastName": "Кур'єр",
+    "secondName": null,
+    "phone": "+380000000000",
+    "deliveryProviderId": "00000000-0000-0000-0000-0000000d0001",
+    "isTipsEnabled": false,
+    "avatar": null
+  }
+}

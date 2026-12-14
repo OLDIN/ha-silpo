@@ -17,16 +17,22 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     EVENT_COURIER_PROXIMITY,
+    EVENT_HEADING_TO_YOU,
     EVENT_STATUS_CHANGED,
     PROXIMITY_THRESHOLDS,
+    ROUTE_MAX_POINTS,
     STATUS_DELIVERY_IN_PROGRESS,
 )
 from .waze import async_get_route
 from .orders import (
     crossed_thresholds,
+    decode_polyline,
     detect_status_change,
     haversine_m,
+    heading_to_you,
+    orders_ahead,
     select_tracked,
+    thin_points,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +59,10 @@ class SilpoCoordinator(DataUpdateCoordinator):
         self._options = options
         self._prev_active: dict | None = None
         self._prev_distance: float | None = None
+        self._prev_ahead: int | None = None
+        self._ahead_order: str | None = None          # замовлення, до якого належить _prev_ahead
+        self._seen_before_delivery: set[str] = set()  # бачили до виїзду кур'єра
+        self._heading_fired: set[str] = set()         # подію вже кинуто (раз на замовлення)
 
     async def _fetch_orders_with_refresh(self) -> list[dict]:
         """Отримати замовлення; при протуханні токена — рефреш і повтор."""
@@ -109,9 +119,13 @@ class SilpoCoordinator(DataUpdateCoordinator):
         distance_km = None
         eta_min = None
         location = None
+        widget = None
         if active and active.get("status") == STATUS_DELIVERY_IN_PROGRESS:
             courier_id = (active.get("delivery") or {}).get("courierId")
             address = active.get("address") or {}
+            # черга кур'єра: скільки замовлень він ще везе до нашого
+            if courier_id and active.get("orderId"):
+                widget = await self._client.async_get_order_widget(active["orderId"])
             if courier_id and address.get("latitude"):
                 location = await self._client.async_get_courier_location(courier_id)
                 if location and location.get("latitude"):
@@ -150,12 +164,43 @@ class SilpoCoordinator(DataUpdateCoordinator):
                 },
             )
 
+        # черга впала до 0 -> кур'єр їде до нас (раз на замовлення)
+        ahead = orders_ahead(widget)
+        order_id = active.get("orderId") if active else None
+        if order_id != self._ahead_order:
+            self._ahead_order, self._prev_ahead = order_id, None
+        if order_id and active.get("status") != STATUS_DELIVERY_IN_PROGRESS:
+            self._seen_before_delivery.add(order_id)
+        if (
+            order_id
+            and order_id not in self._heading_fired
+            and heading_to_you(
+                self._prev_ahead, ahead, order_id in self._seen_before_delivery
+            )
+        ):
+            self._heading_fired.add(order_id)
+            self.hass.bus.async_fire(
+                EVENT_HEADING_TO_YOU,
+                {"order_number": active.get("number"), "order_id": order_id},
+            )
+            _LOGGER.info("Silpo: кур'єр їде до вас")
+        if ahead is not None:
+            # разовий збій віджета (None) не стирає відоме значення черги
+            self._prev_ahead = ahead
+
         self._prev_active = active
         self._prev_distance = distance
+        route = decode_polyline((widget or {}).get("shapeToOrderDelivery"))
+        transport = (widget or {}).get("transportType")
         return {
             "active": active,
             "distance_m": distance,
             "distance_km": distance_km,
             "eta_min": eta_min,
             "location": location,
+            "widget": widget,
+            "orders_ahead": ahead,
+            # маршрут кур'єра до нашої адреси (є, коли він уже їде до нас)
+            "route": thin_points(route, ROUTE_MAX_POINTS) if route else None,
+            "transport_type": transport if isinstance(transport, str) else None,
         }

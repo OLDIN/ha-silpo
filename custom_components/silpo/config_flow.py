@@ -14,7 +14,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import SilpoAuth, SilpoAuthError, SilpoError
+from .api import SilpoAuth, SilpoAuthError, SilpoError, SilpoNotRegistered
 from .const import (
     CONF_REAUTH_NOTIFY,
     CONF_SCAN_INTERVAL,
@@ -53,6 +53,8 @@ class SilpoConfigFlow(ConfigFlow, domain=DOMAIN):
                 await self._auth.async_request_otp(self._phone)
             except ValueError:
                 errors["base"] = "invalid_phone"
+            except SilpoNotRegistered:
+                errors["base"] = "not_registered"
             except SilpoError:
                 errors["base"] = "cannot_connect"
             else:
@@ -114,6 +116,8 @@ class SilpoConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._auth = SilpoAuth(async_get_clientsession(self.hass))
             try:
                 await self._auth.async_request_otp(self._phone)
+            except SilpoNotRegistered:
+                errors["base"] = "not_registered"
             except (ValueError, SilpoError):
                 errors["base"] = "cannot_connect"
             else:

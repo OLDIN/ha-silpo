@@ -38,8 +38,14 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
     """Надійно зареєструвати картку як lovelace-ресурс (storage-режим).
 
     Один канал завантаження замість add_extra_js_url — уникає race при рендері.
+    У URL версія інтеграції (`?v=`): без неї браузер і service worker HA
+    ще довго віддають стару картку після оновлення.
     """
-    url = "/silpo_static/silpo-order-card.js"
+    from homeassistant.loader import async_get_integration
+
+    base = "/silpo_static/silpo-order-card.js"
+    version = (await async_get_integration(hass, DOMAIN)).version
+    url = f"{base}?v={version}"
     lovelace = hass.data.get("lovelace")
     resources = getattr(lovelace, "resources", None) if lovelace else None
     if resources is None:
@@ -47,10 +53,19 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
     if not resources.loaded:
         await resources.async_load()
         resources.loaded = True
-    # не дублювати, якщо вже зареєстровано
-    if any(r.get("url") == url for r in resources.async_items()):
+    ours = [
+        r for r in resources.async_items()
+        if str(r.get("url", "")).split("?")[0] == base
+    ]
+    if any(r.get("url") == url for r in ours) and len(ours) == 1:
         return
-    await resources.async_create_item({"res_type": "module", "url": url})
+    if not ours:
+        await resources.async_create_item({"res_type": "module", "url": url})
+        return
+    # старий запис (без версії чи з іншою) оновлюємо, дублі прибираємо
+    await resources.async_update_item(ours[0]["id"], {"res_type": "module", "url": url})
+    for extra in ours[1:]:
+        await resources.async_delete_item(extra["id"])
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

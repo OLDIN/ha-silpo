@@ -1,6 +1,6 @@
 """Локальний mock-сервер API Сільпо для E2E-тестів.
 
-Віддає фікстури замовлень і локацію кур'єра; має тестові ручки, щоб
+Віддає фікстури замовлень, локацію кур'єра і віджет черги; має тестові ручки, щоб
 змінювати поточний статус замовлення та координати кур'єра «наживо».
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ class MockSilpoState:
     def __init__(self) -> None:
         self.order = _load("order_collected")
         self.location = _load("courier_location")
+        self.widget = _load("order_widget")
 
     def set_status(self, status: str) -> None:
         base = {
@@ -51,6 +52,15 @@ def build_app() -> web.Application:
     async def courier_location(request: web.Request) -> web.Response:
         st = request.app["state"]
         return web.json_response(copy.deepcopy(st.location))
+
+    async def order_widget(request: web.Request) -> web.Response:
+        st = request.app["state"]
+        return web.json_response(copy.deepcopy(st.widget))
+
+    async def set_widget(request: web.Request) -> web.Response:
+        body = await request.json()
+        request.app["state"].widget = {**request.app["state"].widget, **body}
+        return web.json_response({"ok": True})
 
     async def set_status(request: web.Request) -> web.Response:
         body = await request.json()
@@ -84,6 +94,10 @@ def build_app() -> web.Application:
     app.router.add_post("/connect/token", auth_token)
     app.router.add_get("/v3/store-front/orders", orders)
     app.router.add_get("/v1/couriers/{cid}/location", courier_location)
+    app.router.add_get(
+        "/v1/widget/business/ecom/orders/by-external-id/{oid}", order_widget
+    )
     app.router.add_post("/_test/set_status", set_status)
     app.router.add_post("/_test/set_courier", set_courier)
+    app.router.add_post("/_test/set_widget", set_widget)
     return app

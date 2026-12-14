@@ -74,3 +74,77 @@ def select_tracked(orders: list[dict], prev_id: str | None) -> dict | None:
             if order.get("orderId") == prev_id:
                 return order
     return None
+
+
+def orders_ahead(widget: dict | None) -> int | None:
+    """Скільки замовлень кур'єр ще має доставити перед нашим.
+
+    Береться з cityryder-віджета замовлення: кур'єр зараз везе
+    `currentPosition`-те з `totalPositions` замовлень маршруту, наше — останнє.
+    Звірено з карткою застосунку («має доставити ще 1 замовлення» при 2/1).
+    Немає віджета чи полів -> None.
+    """
+    if not widget:
+        return None
+    total = widget.get("totalPositions")
+    current = widget.get("currentPosition")
+    if not isinstance(total, int) or not isinstance(current, int):
+        return None
+    return max(total - current, 0)
+
+
+def heading_to_you(
+    prev_ahead: int | None, curr_ahead: int | None, seen_before_delivery: bool = False
+) -> bool:
+    """Черга впала до 0: кур'єр завіз попередні замовлення і їде до нас.
+
+    Перехід з відомого >0 у 0. Якщо попереднього значення ще немає, 0 рахується
+    лише для замовлення, яке ми бачили до виїзду кур'єра (кур'єр везе тільки
+    наше): так подія не спрацьовує після рестарту HA посеред доставки.
+    У застосунку в цей момент з'являється «прямує до вас» (звірено 2026-12-14).
+    """
+    if curr_ahead != 0:
+        return False
+    if isinstance(prev_ahead, int):
+        return prev_ahead > 0
+    return seen_before_delivery
+
+
+def thin_points(points: list, max_points: int) -> list:
+    """Рівномірно проріджений список точок; перша й остання зберігаються."""
+    if len(points) <= max_points or max_points < 2:
+        return points
+    step = (len(points) - 1) / (max_points - 1)
+    return [points[round(i * step)] for i in range(max_points)]
+
+
+def decode_polyline(encoded: str | None, precision: int = 6) -> list[list[float]] | None:
+    """Розкодувати Google Encoded Polyline у список [lat, lon].
+
+    cityryder віддає маршрути з точністю 6 (як Valhalla/OSRM). Порожній чи
+    зіпсований рядок -> None.
+    """
+    if not encoded or not isinstance(encoded, str):
+        return None
+    factor = 10 ** precision
+    index = lat = lon = 0
+    points: list[list[float]] = []
+    try:
+        while index < len(encoded):
+            deltas = []
+            for _ in range(2):
+                shift = result = 0
+                while True:
+                    byte = ord(encoded[index]) - 63
+                    index += 1
+                    result |= (byte & 0x1F) << shift
+                    shift += 5
+                    if byte < 0x20:
+                        break
+                deltas.append(~(result >> 1) if result & 1 else result >> 1)
+            lat += deltas[0]
+            lon += deltas[1]
+            points.append([round(lat / factor, precision), round(lon / factor, precision)])
+    except IndexError:
+        return None
+    return points or None

@@ -1,6 +1,7 @@
 """HTTP-клієнт і авторизація Silpo."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import aiohttp
@@ -9,7 +10,9 @@ from .const import (
     CITYRYDER_BASE,
     COURIER_LOCATION_PATH,
     ECOM_BASE,
+    ORDER_WIDGET_PATH,
     ORDERS_PATH,
+    WIDGET_TIMEOUT,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,12 +35,17 @@ class SilpoAuthError(SilpoError):
     """Помилка авторизації (протух токен тощо)."""
 
 
+class SilpoNotRegistered(SilpoError):
+    """На цей номер немає акаунта Сільпо (ByPhone відповів RegisterWithOTP)."""
+
+
 class SilpoClient:
     """Клієнт до публічних API Сільпо (замовлення, локація кур'єра)."""
 
     def __init__(self, session: aiohttp.ClientSession, token: str) -> None:
         self._session = session
         self._token = token
+        self._widget_warned = False
 
     def set_token(self, token: str) -> None:
         """Оновити access-токен (після рефрешу)."""
@@ -66,6 +74,32 @@ class SilpoClient:
             if resp.status != 200:
                 return None
             return await resp.json()
+
+    async def async_get_order_widget(self, order_id: str) -> dict | None:
+        """Віджет замовлення з черги кур'єра (totalPositions/currentPosition).
+
+        None, якщо віджет недоступний: кур'єра ще немає (404), токен без
+        потрібного скоупу (403) чи збій сервера.
+        """
+        url = f"{CITYRYDER_BASE}{ORDER_WIDGET_PATH.format(order_id=order_id)}"
+        try:
+            async with asyncio.timeout(WIDGET_TIMEOUT):
+                async with self._session.get(url, headers=self._headers()) as resp:
+                    if resp.status != 200:
+                        if resp.status != 404 and not self._widget_warned:
+                            self._widget_warned = True
+                            _LOGGER.warning(
+                                "Віджет черги кур'єра недоступний (HTTP %s), "
+                                "sensor.silpo_orders_ahead буде порожній",
+                                resp.status,
+                            )
+                        return None
+                    data = await resp.json()
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            # віджет необов'язковий: його збій не має валити все оновлення
+            _LOGGER.debug("Віджет черги кур'єра: %r", err)
+            return None
+        return data if isinstance(data, dict) else None
 
 
 import base64
@@ -107,6 +141,10 @@ class SilpoAuth:
             data = await resp.json()
             if not resp.ok:
                 raise SilpoError(f"ByPhone failed: {data}")
+        # Для номера без акаунта Сільпо пропонує реєстрацію; код із цього SMS
+        # LoginWithOTP відхиляє як InvalidOTP, тож зупиняємось одразу.
+        if data.get("nextStep") == "RegisterWithOTP":
+            raise SilpoNotRegistered("На цей номер немає акаунта Сільпо")
         return data
 
     async def async_verify_otp(self, code: str) -> dict:

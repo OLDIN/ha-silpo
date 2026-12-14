@@ -55,3 +55,9 @@ def _mock_waze():
         new=AsyncMock(return_value=None),
     ):
         yield
+
+
+@pytest.fixture
+def order_widget() -> dict:
+    """Синтетична відповідь cityryder-віджета (черга кур'єра)."""
+    return load_fixture("order_widget")

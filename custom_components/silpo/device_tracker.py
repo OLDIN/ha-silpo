@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import COURIER_PICTURE, DOMAIN
+from .const import COURIER_PICTURE, DOMAIN, TRANSPORT_PICTURES
 
 
 async def async_setup_entry(
@@ -24,6 +24,8 @@ class SilpoCourierTracker(CoordinatorEntity, TrackerEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "courier"
     _attr_icon = "mdi:truck-delivery"
+    # маршрут великий і швидко застаріває — в історію (recorder) не пишемо
+    _unrecorded_attributes = frozenset({"route"})
 
     def __init__(self, coordinator, entry) -> None:
         super().__init__(coordinator)
@@ -33,8 +35,14 @@ class SilpoCourierTracker(CoordinatorEntity, TrackerEntity):
     def _loc(self) -> dict:
         return (self.coordinator.data or {}).get("location") or {}
 
+    def _data(self) -> dict:
+        return self.coordinator.data or {}
+
     @property
     def entity_picture(self) -> str:
+        kind = self._data().get("transport_type")
+        if isinstance(kind, str):
+            return TRANSPORT_PICTURES.get(kind.lower(), COURIER_PICTURE)
         return COURIER_PICTURE
 
     @property
@@ -52,4 +60,11 @@ class SilpoCourierTracker(CoordinatorEntity, TrackerEntity):
     @property
     def extra_state_attributes(self) -> dict:
         loc = self._loc()
-        return {"courier_updated_at": loc.get("updatedAt")}
+        data = self._data()
+        attrs = {
+            "courier_updated_at": loc.get("updatedAt"),
+            "transport_type": data.get("transport_type"),
+        }
+        if data.get("route"):
+            attrs["route"] = data["route"]
+        return attrs
