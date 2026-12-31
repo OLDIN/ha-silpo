@@ -4,6 +4,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from custom_components.silpo import _async_register_card_resource
+from custom_components.silpo.card_files import LOCAL_URL
 
 BASE = "/silpo_static/silpo-order-card.js"
 
@@ -67,3 +68,13 @@ async def test_keeps_current_resource(hass):
     await _async_register_card_resource(hass)
 
     assert res.items == [{"id": "a", "type": "module", "url": url}]
+
+
+async def test_moves_resource_to_config_www(hass):
+    """Запис зі старим шляхом переходить на /local, а не дублюється."""
+    res = FakeResources([{"id": "a", "type": "module", "url": f"{BASE}?v=0.0.1"}])
+    hass.data["lovelace"] = SimpleNamespace(resources=res)
+
+    await _async_register_card_resource(hass, LOCAL_URL)
+
+    assert [i["url"] for i in res.items] == [f"{LOCAL_URL}/silpo-order-card.js?v={await _version(hass)}"]

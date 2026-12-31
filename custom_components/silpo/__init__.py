@@ -8,8 +8,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import SilpoAuth, SilpoClient
+from .card_files import LOCAL_URL, async_publish_card
 from .const import DOMAIN
 from .coordinator import SilpoCoordinator
+
+STATIC_URL = "/silpo_static"
+CARD_FILE = "silpo-order-card.js"
 
 PLATFORMS = [Platform.SENSOR, Platform.DEVICE_TRACKER]
 
@@ -18,23 +22,23 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Зареєструвати статику й авто-підключити Lovelace-картку."""
-    import os
+    from pathlib import Path
 
-    from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
 
-    www = os.path.join(os.path.dirname(__file__), "www")
+    www = Path(__file__).parent / "www"
     try:
         await hass.http.async_register_static_paths(
-            [StaticPathConfig("/silpo_static", www, False)]
+            [StaticPathConfig(STATIC_URL, str(www), False)]
         )
-        await _async_register_card_resource(hass)
+        base = await async_publish_card(hass, www) or STATIC_URL
+        await _async_register_card_resource(hass, base)
     except Exception:  # noqa: BLE001 — http/frontend недоступні (напр. у тестах)
         pass
     return True
 
 
-async def _async_register_card_resource(hass: HomeAssistant) -> None:
+async def _async_register_card_resource(hass: HomeAssistant, base: str = STATIC_URL) -> None:
     """Надійно зареєструвати картку як lovelace-ресурс (storage-режим).
 
     Один канал завантаження замість add_extra_js_url — уникає race при рендері.
@@ -43,9 +47,9 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
     """
     from homeassistant.loader import async_get_integration
 
-    base = "/silpo_static/silpo-order-card.js"
     version = (await async_get_integration(hass, DOMAIN)).version
-    url = f"{base}?v={version}"
+    url = f"{base}/{CARD_FILE}?v={version}"
+    known = [f"{prefix}/{CARD_FILE}" for prefix in (STATIC_URL, LOCAL_URL)]
     lovelace = hass.data.get("lovelace")
     resources = getattr(lovelace, "resources", None) if lovelace else None
     if resources is None:
@@ -55,7 +59,7 @@ async def _async_register_card_resource(hass: HomeAssistant) -> None:
         resources.loaded = True
     ours = [
         r for r in resources.async_items()
-        if str(r.get("url", "")).split("?")[0] == base
+        if str(r.get("url", "")).split("?")[0] in known
     ]
     if any(r.get("url") == url for r in ours) and len(ours) == 1:
         return

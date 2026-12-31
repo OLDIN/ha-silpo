@@ -179,6 +179,14 @@ class SilpoOrderCard extends HTMLElement {
     const known = STEPS.some((s) => s.key === status) || FINAL_BAD[status];
     if (!known) {
       this._syncMap(false);
+      // Файл картки доступний ще до завантаження інтеграції: тоді про замовлення нічого не відомо
+      const haState = this._hass.config?.state;
+      if (haState && haState !== "RUNNING" && (!st || status === "unavailable")) {
+        this._content.innerHTML = `
+          <div style="padding:32px 16px;text-align:center;color:var(--secondary-text-color,#888);font-size:15px;">
+            Home Assistant запускається…</div>`;
+        return;
+      }
       this._content.innerHTML = `
         <div style="padding:32px 16px;text-align:center;color:var(--secondary-text-color,#888);">
           <svg viewBox="0 0 24 24" style="width:40px;height:40px;fill:var(--divider-color,#cfcfcf);">

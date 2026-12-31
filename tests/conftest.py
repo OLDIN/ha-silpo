@@ -40,6 +40,15 @@ def orders_delivery_envelope() -> dict:
 
 
 @pytest.fixture(autouse=True)
+def card_goes_to_tmp(tmp_path_factory, monkeypatch):
+    """Підняття інтеграції копіює картку в config/www: не у спільну тестову теку."""
+    from custom_components.silpo import card_files
+
+    www = tmp_path_factory.mktemp("config") / "www"
+    monkeypatch.setattr(card_files, "_www_dir", lambda _hass: www)
+
+
+@pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Дозволити завантаження custom_components у тестах HA."""
     yield
