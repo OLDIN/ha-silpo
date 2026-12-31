@@ -278,7 +278,7 @@ show_map: true
 > ```yaml
 > lovelace:
 >   resources:
->     - url: /silpo_static/silpo-order-card.js
+>     - url: /local/silpo/silpo-order-card.js
 >       type: module
 > ```
 > Після оновлення інтеграції браузер може ще якийсь час показувати стару картку: оновіть
